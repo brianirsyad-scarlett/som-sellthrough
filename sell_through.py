@@ -125,6 +125,13 @@ def compile_folder(folder: Path) -> pd.DataFrame:
             # Headers are hand-maintained per sheet, so the same column can arrive
             # padded ('KLASIFIKASI OUTLET ') or not. Normalise before the concat.
             df.columns = [str(c).strip() for c in df.columns]
+            # A sales sheet always has a Date and a Total/Quantity header. Anything else
+            # (a colleague's Master_Customer list, a 'Sales Analysis' write-up) is not sales
+            # data and would only add stray columns that fail the publish check, so skip it.
+            cols_l = {c.lower() for c in df.columns}
+            if "date" not in cols_l or not (cols_l & {"total", "quantity"}):
+                print(f"  SKIPPING non-sales sheet '{sheet}' in {path.name}: no Date/Total header")
+                continue
             df = fix_serial_dates(df, f"{path.name} / {sheet}")
             df["SourceFile"] = path.name
             df["SheetName"] = sheet

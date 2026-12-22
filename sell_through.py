@@ -165,7 +165,8 @@ def compile_folder(folder: Path) -> pd.DataFrame:
     # how every other row of that sheet is named.
     rsp_col = "RSP/Distributor Name"
     if rsp_col in out.columns and "Date" in out.columns:
-        blank = out[rsp_col].str.lower().isin(["", "nan", "none", "<na>"]) & (out["Date"] != "")
+        # pandas 3 keeps missing cells missing through astype(str), older ones turn them into 'nan'
+        blank = (out[rsp_col].isna() | out[rsp_col].str.lower().isin(["", "nan", "none", "<na>"])) & (out["Date"] != "")
         if blank.any():
             print(f"  filling {int(blank.sum())} blank '{rsp_col}' cell(s) from the sheet name")
             out.loc[blank, rsp_col] = out.loc[blank, "SheetName"].str.upper()

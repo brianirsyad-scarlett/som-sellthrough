@@ -159,6 +159,16 @@ def compile_folder(folder: Path) -> pd.DataFrame:
 
     if "Date" in out.columns:
         out["Date"] = pd.to_datetime(out["Date"], errors="coerce").dt.strftime("%Y-%m-%d").fillna("")
+
+    # A paste can leave the distributor-name column empty (Amaris December 2026: 4,756 rows with
+    # no name, so name filters in Power BI missed them). Dated rows get the sheet name, which is
+    # how every other row of that sheet is named.
+    rsp_col = "RSP/Distributor Name"
+    if rsp_col in out.columns and "Date" in out.columns:
+        blank = out[rsp_col].str.lower().isin(["", "nan", "none", "<na>"]) & (out["Date"] != "")
+        if blank.any():
+            print(f"  filling {int(blank.sum())} blank '{rsp_col}' cell(s) from the sheet name")
+            out.loc[blank, rsp_col] = out.loc[blank, "SheetName"].str.upper()
     return out
 
 

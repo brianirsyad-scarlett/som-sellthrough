@@ -45,6 +45,7 @@ WIB = ZoneInfo("Asia/Jakarta")
 BUCKET = "bucket_som"
 SRC_PREFIX = "sales_parquet/raw/sell_through/Sell_Through_Offline_GT/"
 DRAFT = "sales_parquet/raw/sell_through/cloud/Distributor_Sales.parquet"
+ALIASES = "sales_parquet/raw/sell_through/name_aliases.csv"
 PRODUCTION = "sales_parquet/Distributor_Sales.parquet"
 BACKUP_PREFIX = "sales_parquet/backup_small/Distributor_Sales-"   # one small file per publish
 KEEP_BACKUPS = 30   # runs every 30 min now, so keep a few days of history
@@ -95,7 +96,22 @@ def fix_serial_dates(df, label=""):
     return df
 
 
-def compile_folder(folder: Path) -> pd.DataFrame:
+def unify_names(out, aliases):
+    """One spelling per person in ASS and SE (salesman): upper case, single spaces, then the alias list
+    (columns column,from,to - kept in the bucket, not in git, because it holds staff names)."""
+    for col in ("ASS", "SE"):
+        if col not in out.columns:
+            continue
+        real = out[col].notna() & ~out[col].astype(str).str.strip().str.lower().isin(["", "nan", "none", "<na>"])
+        new = out.loc[real, col].astype(str).str.upper().str.split().str.join(" ")
+        if aliases is not None:
+            a = aliases[aliases["column"] == col]
+            new = new.replace(dict(zip(a["from"], a["to"])))
+        out.loc[real, col] = new
+    return out
+
+
+def compile_folder(folder: Path, aliases: pd.DataFrame | None = None) -> pd.DataFrame:
     from openpyxl import load_workbook
 
     candidates = sorted(p for p in folder.glob("*.xlsx") if not p.name.startswith("~$"))
@@ -170,7 +186,7 @@ def compile_folder(folder: Path) -> pd.DataFrame:
         if blank.any():
             print(f"  filling {int(blank.sum())} blank '{rsp_col}' cell(s) from the sheet name")
             out.loc[blank, rsp_col] = out.loc[blank, "SheetName"].str.upper()
-    return out
+    return unify_names(out, aliases)
 
 
 # --------------------------------------------------------------------------- #
@@ -180,6 +196,12 @@ def compile_folder(folder: Path) -> pd.DataFrame:
 def _bucket():
     from google.cloud import storage
     return storage.Client().bucket(BUCKET)
+
+
+def load_aliases(bucket):
+    import io
+    blob = bucket.get_blob(ALIASES)
+    return None if blob is None else pd.read_csv(io.BytesIO(blob.download_as_bytes()), dtype=str)
 
 
 def source_blobs(bucket):
@@ -277,7 +299,7 @@ def run(args) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         inputs, out = Path(tmp) / "inputs", Path(tmp) / "Distributor_Sales.parquet"
         download_sources(bucket, inputs)
-        df = compile_folder(inputs)
+        df = compile_folder(inputs, load_aliases(bucket))
         print(f"compiled {len(df):,} rows, {df['Date'].replace('', pd.NA).dropna().min()} .. "
               f"{df['Date'].replace('', pd.NA).dropna().max()}")
         df.to_parquet(out, index=False, engine="pyarrow")

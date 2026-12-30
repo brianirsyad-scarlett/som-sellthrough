@@ -106,7 +106,12 @@ def unify_names(out, aliases):
         new = out.loc[real, col].astype(str).str.upper().str.split().str.join(" ")
         if aliases is not None:
             a = aliases[aliases["column"] == col]
-            new = new.replace(dict(zip(a["from"], a["to"])))
+            scope = a["sheet"].fillna("").str.upper() if "sheet" in a.columns else pd.Series("", index=a.index)
+            new = new.replace(dict(zip(a.loc[scope == "", "from"], a.loc[scope == "", "to"])))
+            sheets = out.loc[real, "SheetName"].astype(str).str.upper()
+            for sheet, g in a[scope != ""].groupby(scope[scope != ""]):    # alias valid for one distributor only
+                here = sheets == sheet
+                new.loc[here] = new.loc[here].replace(dict(zip(g["from"], g["to"])))
         out.loc[real, col] = new
     return out
 
